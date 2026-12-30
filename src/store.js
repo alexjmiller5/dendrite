@@ -146,10 +146,12 @@ export class Store {
 		);
 	}
 
-	/** A repeat of the same source and key changes nothing, handed or not. */
+	/** A repeat while the event is pending changes nothing; after it was handed, the item is ready again. */
 	hook(source, key, to, now) {
 		return this.run(
-			'INSERT INTO hook_events(source, key, reply_to, created_at) VALUES(?,?,?,?) ON CONFLICT DO NOTHING',
+			`INSERT INTO hook_events(source, key, reply_to, created_at) VALUES(?,?,?,?)
+			 ON CONFLICT(source, key) DO UPDATE SET reply_to = excluded.reply_to, created_at = excluded.created_at,
+			 handed_at = NULL WHERE handed_at IS NOT NULL`,
 			source,
 			key,
 			to,

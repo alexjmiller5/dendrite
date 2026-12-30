@@ -380,7 +380,7 @@ test('hooks: a repeat is accepted and stored once, with nothing else from the bo
 	]);
 });
 
-test('hooks: an event is in the work list until it is handed, and never again', async () => {
+test('hooks: an event is in the work list until it is handed', async () => {
 	await enroll();
 	await hook({ key: 'item-1', to: TO });
 	await hook({ key: 'item-2', to: TO });
@@ -394,8 +394,13 @@ test('hooks: an event is in the work list until it is handed, and never again', 
 	});
 	expect((await call('POST', '/v1/hooks/handed', { ids: 1 })).status).toBe(400);
 	expect((await call('POST', '/v1/hooks/handed', { ids: [1, 99] })).body).toEqual({ marked: 1 });
-	expect((await hook({ key: 'item-1', to: TO })).status).toBe(200);
 	expect((await call('GET', '/v1/work')).body.hooks.map((h) => h.id)).toEqual([2]);
+	// The same item ready again after it was handed (a page finished a second time) is sent again.
+	expect((await hook({ key: 'item-1', to: 'codex other /elsewhere' })).status).toBe(200);
+	expect((await call('GET', '/v1/work')).body.hooks).toEqual([
+		{ id: 1, source: 'cortex', key: 'item-1', to: 'codex other /elsewhere' },
+		{ id: 2, source: 'cortex', key: 'item-2', to: TO }
+	]);
 	expect((await call('POST', '/v1/hooks/handed', { ids: [2] }, 'hooksecret')).status).toBe(401);
 });
 
