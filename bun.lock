@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "agent-email",
+      "name": "dendrite",
       "devDependencies": {
         "prettier": "^3.8.3",
         "wrangler": "^4.173.1",

@@ -1,12 +1,12 @@
-# Agent Email
+# Dendrite
 
-Email that a coding agent is waiting for goes to that agent. The agent registers what it expects on its task. When a matching email arrives, Agent Email messages the agent's conversation, reopening it if it was closed. Email that no registration covers is left alone.
+Email that a coding agent is waiting for goes to that agent. The agent registers what it expects on its task. When a matching email arrives, Dendrite messages the agent's conversation, reopening it if it was closed. Email that no registration covers is left alone.
 
 ```sh
-agent-email register TASK_ID --about 'Reply about the records request sent on December 20' \
+dendrite register TASK_ID --about 'Reply about the records request sent on December 20' \
   --search 'from:records.example.com' --search 'thread:1a2b3c4d5e6f7a8b' --until 2027-01-31
-agent-email inbox TASK_ID
-agent-email done TASK_ID 12
+dendrite inbox TASK_ID
+dendrite done TASK_ID 12
 ```
 
 `--about` is required and catches a reply from an unexpected sender. Each `--search` uses Gmail search syntax and must name a sender or a thread. A registration can hold several searches and a date range, and ends when its task closes.
@@ -33,10 +33,10 @@ It needs [Soma](https://github.com/alexjmiller5/soma) for tasks and [Axon](https
 Import `homeManagerModules.default` and set:
 
 ```nix
-services.agent-email = {
+services.dendrite = {
   enable = true;
-  url = "https://agent-email.example.workers.dev";
-  tokenCommand = [ "security" "find-generic-password" "-s" "agent-email" "-w" ];
+  url = "https://dendrite.example.workers.dev";
+  tokenCommand = [ "security" "find-generic-password" "-s" "dendrite" "-w" ];
   worker.enable = true; # on the one Mac that runs the agents
 };
 ```
@@ -48,13 +48,13 @@ A watch sends a task's agent a message when something new shows up in a source o
 A source is a command on the Mac. It gets the row's filter as its last argument and prints a JSON list of plain keys (letters, digits, `.`, `_`, `-`), one per thing that matches right now. Declare it once:
 
 ```nix
-services.agent-email.watch = {
+services.dendrite.watch = {
   enable = true;
   sources.chat = [ "/path/to/list-chat-threads" ];
 };
 ```
 
-Every five minutes `agent-email watch` runs each active row's source. The first look only remembers what is there. After that, a key it has not seen hands the row's task to `axon route` with a fixed message, at most `daily_cap` times a day (10 when empty). The message never contains anything the source read. The agent reads the source itself, following its task's notes, and finishes with `agent-email watch --seen <id>` so its own replies do not count as new.
+Every five minutes `dendrite watch` runs each active row's source. The first look only remembers what is there. After that, a key it has not seen hands the row's task to `axon route` with a fixed message, at most `daily_cap` times a day (10 when empty). The message never contains anything the source read. The agent reads the source itself, following its task's notes, and finishes with `dendrite watch --seen <id>` so its own replies do not count as new.
 
 
 Get a token for each machine from whoever runs the service.
@@ -68,4 +68,4 @@ Get a token for each machine from whoever runs the service.
 5. Put the values in `.env.tpl` in your secret store and deploy.
 6. Mint a token for each machine with `scripts/client-token.py NAME`.
 
-If `agent-email status` shows `invalid_grant`, repeat the Google approval in step 3 and deploy the new login.
+If `dendrite status` shows `invalid_grant`, repeat the Google approval in step 3 and deploy the new login.

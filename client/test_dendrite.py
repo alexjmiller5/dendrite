@@ -13,8 +13,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-_loader = importlib.machinery.SourceFileLoader("agent_email", str(Path(__file__).with_name("agent-email")))
-ae = importlib.util.module_from_spec(importlib.util.spec_from_loader("agent_email", _loader))
+_loader = importlib.machinery.SourceFileLoader("dendrite", str(Path(__file__).with_name("dendrite")))
+ae = importlib.util.module_from_spec(importlib.util.spec_from_loader("dendrite", _loader))
 _loader.exec_module(ae)
 
 TASK = "a" * 32
@@ -49,8 +49,8 @@ class Fixture(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.enterContext(patch.dict(os.environ, {
-            "PATH": f"{self.tmp}:/usr/bin:/bin", "HOME": str(self.tmp), "AGENT_EMAIL_TOKEN": "tok",
-            "AGENT_EMAIL_URL": f"http://127.0.0.1:{server.server_port}", "REX_BLOCK": "mine"}, clear=True))
+            "PATH": f"{self.tmp}:/usr/bin:/bin", "HOME": str(self.tmp), "DENDRITE_TOKEN": "tok",
+            "DENDRITE_URL": f"http://127.0.0.1:{server.server_port}", "REX_BLOCK": "mine"}, clear=True))
         self.replies[("GET", "/v1/registrations")] = (200, [REG])
         self.soma(ROW)
         self.tool("axon", "exit 0")
@@ -112,7 +112,7 @@ class ClientTests(Fixture):
         args = self.log("axon").splitlines()
         self.assertEqual(args[:5], ["route", TASK, "--key", f"email-{TASK}-1-2", "--say"])
         self.assertIn("email #1, #2 arrived", args[-1])
-        self.assertIn(f"`agent-email list {TASK}`", args[-1])
+        self.assertIn(f"`dendrite list {TASK}`", args[-1])
         self.assertEqual(self.posted("/v1/handed"), [{"task": TASK, "seqs": [1, 2]}])
         self.assertNotIn("UPDATE", self.log("soma"))
 
@@ -179,7 +179,7 @@ class ClientTests(Fixture):
         out, _ = self.run_cli("inbox", TASK)
         self.assertNotIn("\nWhen handled: rm", out)
         self.assertIn("gog gmail get m1 ", out)
-        self.assertIn(f"agent-email done {TASK} 3", out)
+        self.assertIn(f"dendrite done {TASK} 3", out)
 
     def test_session_lines(self):
         parse = lambda text: ae.last_session({"agent_sessions": text})
@@ -206,7 +206,7 @@ class WatchTests(Fixture):
 
     def setUp(self):
         super().setUp()
-        os.environ["AGENT_EMAIL_SOURCES"] = json.dumps({"chat": ["chat-source", "--list"]})
+        os.environ["DENDRITE_SOURCES"] = json.dumps({"chat": ["chat-source", "--list"]})
         (self.tmp / "triggers.json").write_text(json.dumps([TRIGGER]))
         self.tool("soma", f'case "$2" in *triggers*) cat "{self.tmp}/triggers.json" ;; '
                           f'SELECT*) cat "{self.tmp}/row.json" ;; *) echo null ;; esac')

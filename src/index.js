@@ -113,7 +113,7 @@ async function api(request, url, store) {
 	return reply({ error: 'not found' }, 404);
 }
 
-/** Records the outcome so `agent-email status` can show a dead Google login. */
+/** Records the outcome so `dendrite status` can show a dead Google login. */
 async function recorded(store, job) {
 	try {
 		await job();

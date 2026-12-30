@@ -1,40 +1,40 @@
 { config, lib, pkgs, ... }:
 
 let
-  cfg = config.services.agent-email;
+  cfg = config.services.dendrite;
   settings = lib.filterAttrs (_: value: value != null) {
-    AGENT_EMAIL_URL = cfg.url;
-    AGENT_EMAIL_TOKEN_COMMAND = builtins.toJSON cfg.tokenCommand;
-    AGENT_EMAIL_CLAUDE_COMMAND = builtins.toJSON cfg.claudeCommand;
-    AGENT_EMAIL_MODEL = cfg.model;
-    AGENT_EMAIL_READ_COMMAND = cfg.readCommand;
-    AGENT_EMAIL_SOURCES = if cfg.watch.sources == { } then null else builtins.toJSON cfg.watch.sources;
+    DENDRITE_URL = cfg.url;
+    DENDRITE_TOKEN_COMMAND = builtins.toJSON cfg.tokenCommand;
+    DENDRITE_CLAUDE_COMMAND = builtins.toJSON cfg.claudeCommand;
+    DENDRITE_MODEL = cfg.model;
+    DENDRITE_READ_COMMAND = cfg.readCommand;
+    DENDRITE_SOURCES = if cfg.watch.sources == { } then null else builtins.toJSON cfg.watch.sources;
   };
   executable = pkgs.symlinkJoin {
-    name = "agent-email-configured";
+    name = "dendrite-configured";
     paths = [ cfg.package ];
     nativeBuildInputs = [ pkgs.makeWrapper ];
     postBuild = ''
-      wrapProgram "$out/bin/agent-email" ${lib.escapeShellArgs (lib.flatten
+      wrapProgram "$out/bin/dendrite" ${lib.escapeShellArgs (lib.flatten
         (lib.mapAttrsToList (key: value: [ "--set-default" key value ]) settings))}
     '';
-    meta.mainProgram = "agent-email";
+    meta.mainProgram = "dendrite";
   };
 in {
-  options.services.agent-email = {
-    enable = lib.mkEnableOption "the Agent Email CLI";
+  options.services.dendrite = {
+    enable = lib.mkEnableOption "the Dendrite CLI";
     package = lib.mkOption {
       type = lib.types.package;
       default = pkgs.callPackage ./package.nix { };
-      description = "Agent Email package to install.";
+      description = "Dendrite package to install.";
     };
     url = lib.mkOption {
       type = lib.types.str;
-      description = "Address of the Agent Email service.";
+      description = "Address of the Dendrite service.";
     };
     tokenCommand = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      description = "Command that prints this machine's Agent Email token.";
+      description = "Command that prints this machine's Dendrite token.";
     };
     claudeCommand = lib.mkOption {
       type = lib.types.listOf lib.types.str;
@@ -65,7 +65,7 @@ in {
       };
       launchdLabel = lib.mkOption {
         type = lib.types.str;
-        default = "org.agent-email.watch";
+        default = "org.dendrite.watch";
         description = "Label for the macOS periodic job.";
       };
     };
@@ -78,7 +78,7 @@ in {
       };
       launchdLabel = lib.mkOption {
         type = lib.types.str;
-        default = "org.agent-email.worker";
+        default = "org.dendrite.worker";
         description = "Label for the macOS login worker.";
       };
     };
@@ -87,7 +87,7 @@ in {
   config = lib.mkIf cfg.enable (lib.mkMerge [
     { home.packages = [ executable ]; }
     (lib.mkIf (cfg.worker.enable && pkgs.stdenv.hostPlatform.isDarwin) {
-      launchd.agents.agent-email = {
+      launchd.agents.dendrite = {
         enable = true;
         config = {
           Label = cfg.worker.launchdLabel;
@@ -96,19 +96,19 @@ in {
           RunAtLoad = true;
           KeepAlive = true;
           ThrottleInterval = 30;
-          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/agent-email.log";
+          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/dendrite.log";
         };
       };
     })
     (lib.mkIf (cfg.watch.enable && pkgs.stdenv.hostPlatform.isDarwin) {
-      launchd.agents.agent-email-watch = {
+      launchd.agents.dendrite-watch = {
         enable = true;
         config = {
           Label = cfg.watch.launchdLabel;
           ProgramArguments = [ (lib.getExe executable) "watch" ];
           EnvironmentVariables.PATH = cfg.worker.path;
           StartInterval = cfg.watch.interval;
-          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/agent-email-watch.log";
+          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/dendrite-watch.log";
         };
       };
     })

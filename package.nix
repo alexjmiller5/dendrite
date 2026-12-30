@@ -1,7 +1,7 @@
 { lib, python3, stdenvNoCC, makeWrapper }:
 
 stdenvNoCC.mkDerivation {
-  pname = "agent-email";
+  pname = "dendrite";
   version = "0.1.0";
   src = lib.fileset.toSource {
     root = ./client;
@@ -11,14 +11,14 @@ stdenvNoCC.mkDerivation {
   doCheck = true;
   nativeCheckInputs = [ python3 ];
   __darwinAllowLocalNetworking = true;
-  checkPhase = "PYTHONDONTWRITEBYTECODE=1 python3 test_agent_email.py";
+  checkPhase = "PYTHONDONTWRITEBYTECODE=1 python3 test_dendrite.py";
   installPhase = ''
-    install -Dm644 agent-email $out/share/agent-email/agent-email
-    makeWrapper ${lib.getExe python3} $out/bin/agent-email --add-flags $out/share/agent-email/agent-email
+    install -Dm644 dendrite $out/share/dendrite/dendrite
+    makeWrapper ${lib.getExe python3} $out/bin/dendrite --add-flags $out/share/dendrite/dendrite
   '';
   meta = {
     description = "Delivers expected email to the coding agent working on its task";
     platforms = lib.platforms.unix;
-    mainProgram = "agent-email";
+    mainProgram = "dendrite";
   };
 }

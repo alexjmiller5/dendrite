@@ -7,7 +7,7 @@ dev:
 
 test:
     bun run test
-    python3 client/test_agent_email.py
+    python3 client/test_dendrite.py
 
 check:
     bun run lint

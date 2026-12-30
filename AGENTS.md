@@ -1,10 +1,10 @@
-# Agent Email
+# Dendrite
 
-Cloudflare Worker + D1 (`src/`, `migrations/`) and a Python client and worker (`client/agent-email`, stdlib only). JavaScript for the Worker because of the host; Python for the client to match Agent Wake (runner-up: Go).
+Cloudflare Worker + D1 (`src/`, `migrations/`) and a Python client and worker (`client/dendrite`, stdlib only). JavaScript for the Worker because of the host; Python for the client to match Agent Wake (runner-up: Go).
 
 - `src/gmail.js` Gmail API, sender checks. `src/sync.js` which new mail matches. `src/store.js` all SQL. `src/auth.js` Google push tokens and client tokens. `src/index.js` routes.
 - The client reads tasks from Soma and hands each alert to `axon route`, which owns delivery, new agents and holds. The service never sees task content.
-- `agent-email watch` (periodic job) reads active rows of the Soma `triggers` table from the local replica, runs each row's configured source command and hands new keys to `axon route`. State is one file per row under the state folder's `watch/`.
+- `dendrite watch` (periodic job) reads active rows of the Soma `triggers` table from the local replica, runs each row's configured source command and hands new keys to `axon route`. State is one file per row under the state folder's `watch/`.
 
 ## Rules
 

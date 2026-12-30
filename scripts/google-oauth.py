@@ -3,7 +3,7 @@
 # requires-python = ">=3.12"
 # dependencies = []
 # ///
-"""One-time Google consent for the Agent Email Gmail watch.
+"""One-time Google consent for the Dendrite Gmail watch.
 
   scripts/google-oauth.py <oauth-client.json>
 
@@ -74,7 +74,7 @@ def wait_for_code(server: HTTPServer, state: str) -> str:
             query = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
             if query.get("state") == state and "code" in query:
                 result["code"] = query["code"]
-                message = "Agent Email is authorized. You can close this tab."
+                message = "Dendrite is authorized. You can close this tab."
             else:
                 result["error"] = query.get("error", "state mismatch")
                 message = "Authorization failed: " + result["error"]

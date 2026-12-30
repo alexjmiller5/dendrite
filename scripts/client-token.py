@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mint one machine's Agent Email token.
+"""Mint one machine's Dendrite token.
 
     scripts/client-token.py NAME            mint, print the token once
     scripts/client-token.py NAME --revoke   revoke every token with that name
