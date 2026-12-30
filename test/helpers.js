@@ -1,10 +1,11 @@
 import { Database } from 'bun:sqlite';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
 /** D1's prepared-statement surface over real SQLite, so the real SQL runs. */
 export function d1() {
 	const db = new Database(':memory:');
-	db.exec(readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8'));
+	const folder = new URL('../migrations/', import.meta.url);
+	for (const file of readdirSync(folder).sort()) db.exec(readFileSync(new URL(file, folder), 'utf8'));
 	return {
 		prepare: (sql) => ({
 			bind: (...args) => ({

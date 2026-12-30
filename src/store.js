@@ -138,7 +138,41 @@ export class Store {
 		return this.first('SELECT name FROM clients WHERE token_hash = ? AND revoked_at IS NULL', hash);
 	}
 
+	hookSource(hash, source) {
+		return this.first(
+			'SELECT source FROM hook_sources WHERE token_hash = ? AND source = ? AND revoked_at IS NULL',
+			hash,
+			source
+		);
+	}
+
+	/** A repeat of the same source and key changes nothing, handed or not. */
+	hook(source, key, to, now) {
+		return this.run(
+			'INSERT INTO hook_events(source, key, reply_to, created_at) VALUES(?,?,?,?) ON CONFLICT DO NOTHING',
+			source,
+			key,
+			to,
+			now
+		);
+	}
+
+	hooks() {
+		return this.all(
+			'SELECT id, source, key, reply_to "to" FROM hook_events WHERE handed_at IS NULL ORDER BY id LIMIT 50'
+		);
+	}
+
+	hooksHanded(ids, now) {
+		return this.run(
+			'UPDATE hook_events SET handed_at = ? WHERE handed_at IS NULL AND id IN (SELECT value FROM json_each(?))',
+			now,
+			JSON.stringify(ids)
+		);
+	}
+
 	async prune(now) {
+		await this.run('DELETE FROM hook_events WHERE created_at < ?', now - 30 * DAY);
 		await this.run('DELETE FROM matches WHERE read_at < ?', now - 90 * DAY);
 		await this.run(
 			'UPDATE messages SET needs_check = 0 WHERE needs_check = 1 AND received_at < ?',

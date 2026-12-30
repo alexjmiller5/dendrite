@@ -56,6 +56,27 @@ services.dendrite.watch = {
 
 Every five minutes `dendrite watch` runs each active row's source. The first look only remembers what is there. After that, a key it has not seen hands the row's task to `axon route` with a fixed message, at most `daily_cap` times a day (10 when empty). The message never contains anything the source read. The agent reads the source itself, following its task's notes, and finishes with `dendrite watch --seen <id>` so its own replies do not count as new.
 
+## Hooks
+
+A hook lets another service say "item KEY is ready for this conversation" the moment it happens. The worker then puts a fixed message into that exact conversation within seconds.
+
+```sh
+curl -X POST https://dendrite.example.workers.dev/hooks/reviews \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"key": "item-42", "to": "claude SESSION_ID /path/to/project"}'
+```
+
+`key` is letters, digits, `.`, `_` and `-`, at most 64. `to` is the agent (`claude`, `codex` or `pi`), its session and its folder, separated by single spaces. Posting the same key again is accepted and does nothing. Nothing else in the body is kept.
+
+The message comes only from the Mac's own settings, with `{key}` replaced by the key:
+
+```nix
+services.dendrite.hooks.reviews = "Review {key} is ready. Open it and follow its instructions.";
+```
+
+The worker runs `axon deliver` for each event. A busy conversation is tried again every 15 seconds. An event whose source has no message here, whose `to` does not parse, or whose conversation cannot be resumed is dropped with one log line. Events are deleted after 30 days.
+
+Mint a token for each source with `scripts/hook-token.py SOURCE`.
 
 Get a token for each machine from whoever runs the service.
 

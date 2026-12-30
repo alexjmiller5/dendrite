@@ -9,6 +9,7 @@ let
     DENDRITE_MODEL = cfg.model;
     DENDRITE_READ_COMMAND = cfg.readCommand;
     DENDRITE_SOURCES = if cfg.watch.sources == { } then null else builtins.toJSON cfg.watch.sources;
+    DENDRITE_HOOKS = if cfg.hooks == { } then null else builtins.toJSON cfg.hooks;
   };
   executable = pkgs.symlinkJoin {
     name = "dendrite-configured";
@@ -50,6 +51,11 @@ in {
       type = lib.types.nullOr lib.types.str;
       default = null;
       description = "Command shown to agents for reading a message; {id} is the Gmail message ID.";
+    };
+    hooks = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      description = "Hook source name to the message the worker delivers for its events; {key} is the item's key.";
     };
     watch = {
       enable = lib.mkEnableOption "the periodic check of the Soma triggers this machine has a source for";

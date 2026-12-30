@@ -34,7 +34,12 @@ export function parseRegistration(input, now) {
 }
 
 async function work(store, now) {
-	const [checks, waiting, live] = await Promise.all([store.checks(), store.waiting(), store.live(now)]);
+	const [checks, waiting, live, hooks] = await Promise.all([
+		store.checks(),
+		store.waiting(),
+		store.live(now),
+		store.hooks()
+	]);
 	return {
 		checks: checks.map((m) => ({
 			id: m.id,
@@ -45,8 +50,23 @@ async function work(store, now) {
 				.filter((r) => m.received_at >= r.starts_at && m.received_at < r.ends_at)
 				.map((r) => ({ id: r.id, about: r.about }))
 		})),
-		tasks: waiting.map((t) => ({ task: t.task, seqs: String(t.seqs).split(',').map(Number) }))
+		tasks: waiting.map((t) => ({ task: t.task, seqs: String(t.seqs).split(',').map(Number) })),
+		hooks
 	};
+}
+
+/** Another service says an item is ready for a conversation. Only the key and the label are kept. */
+async function hooked(request, source, store) {
+	if (!/^[a-z][a-z0-9-]{0,39}$/.test(source)) return bad('source must be a source name');
+	const token = bearer(request);
+	if (!token || !(await store.hookSource(await sha256(token), source)))
+		return reply({ error: 'unauthorized' }, 401);
+	const { key, to } = (await request.json().catch(() => null)) ?? {};
+	if (typeof key !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(key))
+		return bad('key must be a plain item ID');
+	if (typeof to !== 'string' || to.length > 600) return bad('to must be text of at most 600 characters');
+	await store.hook(source, key, to, Date.now());
+	return reply({ ok: true });
 }
 
 async function api(request, url, store) {
@@ -59,7 +79,8 @@ async function api(request, url, store) {
 		const until = now + Math.min(Number(url.searchParams.get('wait')) || 0, 25) * 1000;
 		for (;;) {
 			const found = await work(store, Date.now());
-			if (found.checks.length || found.tasks.length || Date.now() >= until) return reply(found);
+			if (found.checks.length || found.tasks.length || found.hooks.length || Date.now() >= until)
+				return reply(found);
 			await sleep(2000);
 		}
 	}
@@ -102,6 +123,10 @@ async function api(request, url, store) {
 		const { meta } = await store.mark(part === 'read' ? 'read_at' : 'handed_at', input.task, input.seqs, now);
 		return reply({ marked: meta.changes });
 	}
+	if (route === 'POST /v1/hooks/handed') {
+		if (!Array.isArray(input?.ids)) return bad('ids must be a list');
+		return reply({ marked: (await store.hooksHanded(input.ids, now)).meta.changes });
+	}
 	if (route === 'GET /v1/status') {
 		const names = ['synced_at', 'watch_expires', 'error', 'error_at'];
 		const values = await Promise.all(names.map((n) => store.get(n)));
@@ -135,6 +160,8 @@ export default {
 			await recorded(store, () => sync(new Gmail(env), store)); // A failure returns 500 and Pub/Sub retries.
 			return new Response(null, { status: 204 });
 		}
+		const source = /^\/hooks\/([^/]+)$/.exec(url.pathname)?.[1];
+		if (source && request.method === 'POST') return hooked(request, source, store);
 		if (!url.pathname.startsWith('/v1/')) return reply({ error: 'not found' }, 404);
 		const token = bearer(request);
 		if (!token || !(await store.client(await sha256(token)))) return reply({ error: 'unauthorized' }, 401);

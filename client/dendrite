@@ -22,6 +22,11 @@ an exact filter and a task. DENDRITE_SOURCES maps a source name to a command
 prints a JSON list of keys for what matches now. A key not seen before sends the
 task's agent a fixed message through `axon route`, at most `daily_cap` times a day.
 
+`worker` also delivers hook events: another service posts "item KEY is ready" for
+one conversation. DENDRITE_HOOKS maps a source name to the message (a JSON object
+of templates; {key} is the item's key), sent with `axon deliver`.
+DENDRITE_AXON_COMMAND (a JSON argument list, default ["axon"]) names that command.
+
 Exit codes: 0 ok, 1 refused, 2 usage, 5 service unreachable.
 """
 
@@ -41,6 +46,8 @@ import urllib.request
 
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 ITEM_KEY = re.compile(r"[A-Za-z0-9._-]{1,64}")
+# A session may not start with a dash, so it can never be read as an option.
+HOOK_TO = re.compile(r"(claude|codex|pi) (?!-)([A-Za-z0-9._:/-]{1,200}) (/.*)")
 UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 RESUME = re.compile(rf"cd (?P<cwd>.+?) && (?:claude --resume|(?P<codex>codex resume)) (?P<id>{UUID})")
 MATCHER = """You decide whether one incoming email could be the email somebody is waiting for.
@@ -274,6 +281,38 @@ def hand_over(item):
     return True
 
 
+def parse_to(to):
+    """(agent, session, cwd) from a hook's reply-to label, or None."""
+    found = HOOK_TO.fullmatch(to) if isinstance(to, str) else None
+    return found.groups() if found else None
+
+
+def hand_hook(event):
+    """True once the event needs nothing more; 15 (seconds to wait) while its conversation is busy."""
+    name, source, key = f"hook {event['id']}", event["source"], event["key"]
+    template = json.loads(os.environ.get("DENDRITE_HOOKS") or "{}").get(source) if isinstance(source, str) else None
+    to = parse_to(event["to"])
+    # The event is untrusted: only a validated key reaches the message, and only checked fields the command line.
+    # A source that has a template is a name from local config.
+    if (not isinstance(template, str) or not to
+            or not isinstance(key, str) or not ITEM_KEY.fullmatch(key)):
+        outcome = "no message for its source here, or no usable label; dropped"
+    else:
+        agent, session, cwd = to
+        code = subprocess.run(
+            [*json.loads(os.environ.get("DENDRITE_AXON_COMMAND") or '["axon"]'), "deliver", agent, session,
+             "--say", template.replace("{key}", key), "--cwd", cwd, "--id", f"hook-{source}-{key}"],
+            capture_output=True, text=True, timeout=60).returncode
+        if code == 75:
+            return 15
+        if code not in (0, 1, 4):
+            raise RuntimeError(f"axon deliver exit {code}")
+        outcome = "handed to Axon" if code == 0 else f"axon deliver exit {code}; dropped"
+    call("POST", "/v1/hooks/handed", {"ids": [event["id"]]})
+    log(f"{name}: {outcome}")
+    return True
+
+
 def step(held, now):
     """One long poll. `held` maps a task or message to when it may be tried again."""
     # Held work is still in the service's answer, so do not long-poll on it.
@@ -281,6 +320,7 @@ def step(held, now):
     progressed = False
     jobs = [(c["id"], lambda c=c: check(c)) for c in work["checks"]]
     jobs += [(t["task"], lambda t=t: hand_over(t)) for t in work["tasks"]]
+    jobs += [(f"hook-{h['id']}", lambda h=h: hand_hook(h)) for h in work.get("hooks", [])]
     for key, job in jobs:
         if held.get(key, 0) > now:
             continue
@@ -289,11 +329,11 @@ def step(held, now):
         except (RuntimeError, Refused, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
             log(f"{key}: {type(error).__name__}: {str(error)[:200]}")
             done = False
-        if done:
+        if done is True:
             held.pop(key, None)
             progressed = True
         else:
-            held[key] = now + 300
+            held[key] = now + (done or 300)
     return progressed or not jobs
 
 
@@ -395,7 +435,7 @@ def worker():
             quiet = step(held, time.time())
             failures = 0
             if not quiet:
-                time.sleep(20)  # Everything waiting is held.
+                time.sleep(15)  # Everything waiting is held; a busy hook is due again by then.
         except (Unreachable, Refused) as error:
             failures += 1
             log(f"{error}")

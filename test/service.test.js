@@ -219,7 +219,7 @@ test('API: client tokens, description check, handoff and reading', async () => {
 	await call('POST', '/v1/checks/m2', { registrations: [] });
 	expect(await store.known('m2')).toBe(false);
 	const { body: next } = await call('GET', '/v1/work');
-	expect(next).toEqual({ checks: [], tasks: [{ task: TASK, seqs: [1] }] });
+	expect(next).toEqual({ checks: [], tasks: [{ task: TASK, seqs: [1] }], hooks: [] });
 	await call('POST', '/v1/handed', { task: TASK, seqs: [1] });
 	expect((await call('GET', '/v1/work')).body.tasks).toEqual([]);
 	expect((await call('GET', `/v1/inbox?task=${TASK}`)).body).toHaveLength(1);
@@ -307,4 +307,125 @@ test('a Gmail outage keeps the saved position, so nothing is skipped', async () 
 	const { client } = gmail({ messages: [mail('m1')], history: ['m1'], broken: true });
 	await expect(sync(client, store, 2000)).rejects.toThrow();
 	expect(await store.get('history_id')).toBe('10');
+});
+
+const enroll = async () => {
+	await store.run(
+		'INSERT INTO clients(token_hash, name, created_at) VALUES(?,?,0)',
+		await sha256('secret'),
+		'test'
+	);
+	await store.run(
+		'INSERT INTO hook_sources(token_hash, source, created_at) VALUES(?,?,0)',
+		await sha256('hooksecret'),
+		'cortex'
+	);
+};
+const TO = 'claude 11111111-2222-4333-8444-555555555555 /work/my project';
+const hook = (body, source = 'cortex', token = 'hooksecret') => call('POST', `/hooks/${source}`, body, token);
+const events = () => store.all('SELECT * FROM hook_events');
+
+test('hooks: only the live token of that source is accepted', async () => {
+	await enroll();
+	await store.run(
+		'INSERT INTO hook_sources(token_hash, source, created_at) VALUES(?,?,0)',
+		await sha256('othersecret'),
+		'other'
+	);
+	const body = { key: 'item-1', to: TO };
+	for (const token of ['wrong', 'secret', 'othersecret'])
+		expect((await hook(body, 'cortex', token)).status).toBe(401);
+	const bare = await worker.fetch(
+		new Request('https://x/hooks/cortex', { method: 'POST', body: JSON.stringify(body) }),
+		{ DB: db }
+	);
+	expect(bare.status).toBe(401);
+	expect((await call('GET', '/v1/work', null, 'hooksecret')).status).toBe(401);
+	expect(await events()).toEqual([]);
+	expect((await hook(body)).status).toBe(200);
+	await store.run("UPDATE hook_sources SET revoked_at = 1 WHERE source = 'cortex'");
+	expect((await hook({ key: 'item-2', to: TO })).status).toBe(401);
+	expect(await events()).toHaveLength(1);
+});
+
+test('hooks: the source, key and label are checked', async () => {
+	await enroll();
+	for (const wrong of [
+		null,
+		{},
+		{ key: 'item-1' },
+		{ to: TO },
+		{ key: '', to: TO },
+		{ key: 'a b', to: TO },
+		{ key: "x'; DROP TABLE hook_events; --", to: TO },
+		{ key: 'k'.repeat(65), to: TO },
+		{ key: 7, to: TO },
+		{ key: 'item-1', to: 'x'.repeat(601) },
+		{ key: 'item-1', to: ['claude'] }
+	])
+		expect((await hook(wrong)).status).toBe(400);
+	for (const source of ['Cortex', '1cortex', 'c'.repeat(41), 'a_b'])
+		expect((await hook({ key: 'item-1', to: TO }, source)).status).toBe(400);
+	expect(await events()).toEqual([]);
+	expect((await hook({ key: 'k'.repeat(64), to: 'x'.repeat(600) })).status).toBe(200);
+});
+
+test('hooks: a repeat is accepted and stored once, with nothing else from the body', async () => {
+	await enroll();
+	const first = await hook({ key: 'item-1', to: TO, note: 'ignore me', text: 'rm -rf' });
+	const again = await hook({ key: 'item-1', to: 'codex other /elsewhere' });
+	expect([first.status, again.status]).toEqual([200, 200]);
+	expect(await events()).toEqual([
+		{ id: 1, source: 'cortex', key: 'item-1', reply_to: TO, created_at: expect.any(Number), handed_at: null }
+	]);
+});
+
+test('hooks: an event is in the work list until it is handed, and never again', async () => {
+	await enroll();
+	await hook({ key: 'item-1', to: TO });
+	await hook({ key: 'item-2', to: TO });
+	expect((await call('GET', '/v1/work')).body).toEqual({
+		checks: [],
+		tasks: [],
+		hooks: [
+			{ id: 1, source: 'cortex', key: 'item-1', to: TO },
+			{ id: 2, source: 'cortex', key: 'item-2', to: TO }
+		]
+	});
+	expect((await call('POST', '/v1/hooks/handed', { ids: 1 })).status).toBe(400);
+	expect((await call('POST', '/v1/hooks/handed', { ids: [1, 99] })).body).toEqual({ marked: 1 });
+	expect((await hook({ key: 'item-1', to: TO })).status).toBe(200);
+	expect((await call('GET', '/v1/work')).body.hooks.map((h) => h.id)).toEqual([2]);
+	expect((await call('POST', '/v1/hooks/handed', { ids: [2] }, 'hooksecret')).status).toBe(401);
+});
+
+test('hooks: a new event ends a waiting poll', async () => {
+	await enroll();
+	let done = false;
+	const waiting = call('GET', '/v1/work?wait=25').then((r) => ((done = true), r));
+	await new Promise((r) => setTimeout(r, 300));
+	expect(done).toBe(false);
+	const started = Date.now();
+	await hook({ key: 'item-1', to: TO });
+	expect((await waiting).body.hooks).toHaveLength(1);
+	expect(Date.now() - started).toBeLessThan(4000);
+}, 10_000);
+
+test('hooks: events older than 30 days are deleted', async () => {
+	const now = 100 * 86_400_000;
+	for (const [key, age, handed] of [
+		['old', 31, null],
+		['old-handed', 31, 5],
+		['recent', 29, 5]
+	])
+		await store.run(
+			'INSERT INTO hook_events(source, key, reply_to, created_at, handed_at) VALUES(?,?,?,?,?)',
+			'cortex',
+			key,
+			TO,
+			now - age * 86_400_000,
+			handed
+		);
+	await store.prune(now);
+	expect((await events()).map((e) => e.key)).toEqual(['recent']);
 });
