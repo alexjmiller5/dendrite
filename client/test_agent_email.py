@@ -108,7 +108,9 @@ class ClientTests(unittest.TestCase):
     def test_email_goes_to_the_newest_session(self):
         self.assertTrue(self.step(tasks=[{"task": TASK, "seqs": [1, 2]}]))
         args = self.log("agent-wake").splitlines()
-        self.assertEqual(args[:7], ["deliver", "claude", S2, "--cwd", "/tmp", "--key", f"email-{TASK}"])
+        self.assertEqual(args[:7], ["deliver", "claude", S2, "--cwd", "/tmp", "--key", f"email-{TASK}-1-2"])
+        self.assertIn("email #1, #2 arrived", args[-1])
+        self.assertIn(f"`agent-email list {TASK}`", args[-1])
         self.assertEqual(self.posted("/v1/handed"), [{"task": TASK, "seqs": [1, 2]}])
         self.assertNotIn("dispatch", self.log("soma"))
 
@@ -119,6 +121,8 @@ class ClientTests(unittest.TestCase):
         sql = self.log("soma")
         self.assertIn("dispatch = 'Requested', notes = 'it''s kept\n", sql)
         self.assertIn(", due_date = '20", sql)
+        self.assertIn("Email #1 arrived", sql)
+        self.assertIn(f"`agent-email list {TASK}`", sql)
         self.assertEqual(len(self.posted("/v1/handed")), 1)
 
     def test_no_session_requests_a_new_agent_and_keeps_a_past_due_date(self):
