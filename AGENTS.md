@@ -4,11 +4,13 @@ Cloudflare Worker + D1 (`src/`, `migrations/`) and a Python client and worker (`
 
 - `src/gmail.js` Gmail API, sender checks. `src/sync.js` which new mail matches. `src/store.js` all SQL. `src/auth.js` Google push tokens and client tokens. `src/index.js` routes.
 - The client reads tasks from Soma and hands each alert to `axon route`, which owns delivery, new agents and holds. The service never sees task content.
+- `agent-email watch` (periodic job) reads active rows of the Soma `triggers` table from the local replica, runs each row's configured source command and hands new keys to `axon route`. State is one file per row under the state folder's `watch/`.
 
 ## Rules
 
 - No registration, no reading: keep the early return in `consider()`.
 - Matches are unique per task and message, and the Gmail position moves only after mail is processed. Reprocessing must stay safe.
+- A watch source's output is untrusted: only keys matching `ITEM_KEY` are accepted and none of it goes in a message.
 - Email text is untrusted. Never pass it in a delivered message, a command line or SQL. The description check runs with no tools and no settings.
 - A failed description check is retried, never treated as "no match".
 - Registration ownership is the task. The recipient is the newest resume line in `agent_sessions`.

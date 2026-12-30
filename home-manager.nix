@@ -8,6 +8,7 @@ let
     AGENT_EMAIL_CLAUDE_COMMAND = builtins.toJSON cfg.claudeCommand;
     AGENT_EMAIL_MODEL = cfg.model;
     AGENT_EMAIL_READ_COMMAND = cfg.readCommand;
+    AGENT_EMAIL_SOURCES = if cfg.watch.sources == { } then null else builtins.toJSON cfg.watch.sources;
   };
   executable = pkgs.symlinkJoin {
     name = "agent-email-configured";
@@ -50,6 +51,24 @@ in {
       default = null;
       description = "Command shown to agents for reading a message; {id} is the Gmail message ID.";
     };
+    watch = {
+      enable = lib.mkEnableOption "the periodic check of the Soma triggers this machine has a source for";
+      sources = lib.mkOption {
+        type = lib.types.attrsOf (lib.types.listOf lib.types.str);
+        default = { };
+        description = "Source name to the command that lists what matches now. It gets the trigger's filter as its last argument and prints a JSON list of plain keys.";
+      };
+      interval = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 300;
+        description = "Seconds between checks.";
+      };
+      launchdLabel = lib.mkOption {
+        type = lib.types.str;
+        default = "org.agent-email.watch";
+        description = "Label for the macOS periodic job.";
+      };
+    };
     worker = {
       enable = lib.mkEnableOption "the worker that checks descriptions and delivers matches on this machine";
       path = lib.mkOption {
@@ -78,6 +97,18 @@ in {
           KeepAlive = true;
           ThrottleInterval = 30;
           StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/agent-email.log";
+        };
+      };
+    })
+    (lib.mkIf (cfg.watch.enable && pkgs.stdenv.hostPlatform.isDarwin) {
+      launchd.agents.agent-email-watch = {
+        enable = true;
+        config = {
+          Label = cfg.watch.launchdLabel;
+          ProgramArguments = [ (lib.getExe executable) "watch" ];
+          EnvironmentVariables.PATH = cfg.worker.path;
+          StartInterval = cfg.watch.interval;
+          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/agent-email-watch.log";
         };
       };
     })

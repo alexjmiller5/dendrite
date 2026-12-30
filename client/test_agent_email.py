@@ -24,7 +24,7 @@ ROW = {"id": TASK, "title": "T", "notes": None, "status": "To Do", "lane": "AI",
 REG = {"id": "r1", "task": TASK, "about": "a reply", "searches": ["from:x"], "starts_at": 0, "ends_at": 86400000}
 
 
-class ClientTests(unittest.TestCase):
+class Fixture(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.replies, self.requests = {}, []
@@ -82,6 +82,8 @@ class ClientTests(unittest.TestCase):
     def posted(self, path):
         return [body for method, p, body, _ in self.requests if method == "POST" and p == path]
 
+
+class ClientTests(Fixture):
     def test_register_sends_the_range_and_shows_on_the_task(self):
         self.replies[("POST", "/v1/registrations")] = (201, REG)
         out, err = self.run_cli("register", TASK, "--about", "a reply", "--search", "from:x", "--search", "from:y",
@@ -192,6 +194,96 @@ class ClientTests(unittest.TestCase):
         self.replies[("GET", "/v1/status")] = (503, {})
         with self.assertRaises(ae.Unreachable):
             ae.call("GET", "/v1/status")
+
+
+
+TRIGGER = {"id": "b" * 32, "title": "Buyer messages", "source": "chat", "filter": "Big TV", "task_id": TASK,
+           "daily_cap": 2}
+
+
+class WatchTests(Fixture):
+    """`watch`: a source command lists what is there now; anything new goes to the trigger's task."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ["AGENT_EMAIL_SOURCES"] = json.dumps({"chat": ["chat-source", "--list"]})
+        (self.tmp / "triggers.json").write_text(json.dumps([TRIGGER]))
+        self.tool("soma", f'case "$2" in *triggers*) cat "{self.tmp}/triggers.json" ;; '
+                          f'SELECT*) cat "{self.tmp}/row.json" ;; *) echo null ;; esac')
+        self.items("a1")
+        self.watch()  # the first look only remembers what is already there
+        (self.tmp / "axon.log").unlink(missing_ok=True)
+
+    def items(self, *keys, raw=None):
+        (self.tmp / "items.json").write_text(raw if raw is not None else json.dumps(list(keys)))
+        self.tool("chat-source", f'cat "{self.tmp}/items.json"')
+
+    def watch(self, *argv):
+        return self.run_cli("watch", *argv)
+
+    def routed(self):
+        return self.log("axon").count("route\n")
+
+    def test_the_first_look_routes_nothing(self):
+        self.assertEqual(self.routed(), 0)
+
+    def test_something_new_goes_to_the_task_once_without_its_text(self):
+        self.items("a1", "b2")
+        self.watch()
+        self.watch()
+        args = self.log("axon").splitlines()
+        self.assertEqual((self.routed(), args[1]), (1, TASK))
+        self.assertRegex(args[args.index("--key") + 1], rf"^watch-{TRIGGER['id']}-[0-9a-f]{{16}}$")
+        say = args[args.index("--say") + 1]
+        self.assertIn(TRIGGER["id"], say)
+        self.assertNotIn("b2", say)
+        self.assertIn("--list\nBig TV\n", self.log("chat-source"))
+
+    def test_a_failed_hand_over_is_tried_again(self):
+        self.tool("axon", "exit 1")
+        self.items("a1", "b2")
+        self.watch()
+        self.tool("axon", "exit 0")
+        self.watch()
+        self.assertEqual(self.routed(), 2)
+
+    def test_the_daily_cap_holds_the_rest_for_tomorrow(self):
+        for key in ("b2", "c3", "d4"):
+            self.items("a1", key)
+            self.watch()
+        self.assertEqual(self.routed(), 2)
+        with patch.object(ae, "today", return_value="2999-01-01"):
+            self.watch()
+        self.assertEqual(self.routed(), 3)
+
+    def test_a_closed_task_gets_nothing(self):
+        (self.tmp / "row.json").write_text(json.dumps([ROW | {"status": "Completed"}]))
+        self.items("a1", "b2")
+        self.watch()
+        self.assertEqual(self.routed(), 0)
+
+    def test_output_that_is_not_a_list_of_plain_keys_is_refused(self):
+        for raw in ('["ok", "rm -rf; $(x)"]', '{"a": 1}', "not json", json.dumps(["k"] * 501)):
+            self.items(raw=raw)
+            _, err = self.watch()
+            self.assertIn("refused", err)
+        self.assertEqual(self.routed(), 0)
+
+    def test_a_trigger_with_no_configured_source_or_no_filter_is_skipped(self):
+        for change in ({"source": "other"}, {"filter": ""}, {"filter": None}):
+            (self.tmp / "triggers.json").write_text(json.dumps([TRIGGER | change | {"id": "c" * 32}]))
+            self.items("zz")
+            before = self.log("chat-source")
+            self.watch()
+            self.watch()
+            self.assertEqual(self.log("chat-source"), before)  # the source is not even run
+        self.assertEqual(self.routed(), 0)
+
+    def test_seen_marks_what_is_there_as_handled(self):
+        self.items("a1", "b2")
+        out, _ = self.watch("--seen", TRIGGER["id"])
+        self.watch()
+        self.assertEqual((self.routed(), out.strip()), (0, f"watch {TRIGGER['id']}: 2 item(s) marked seen"))
 
 
 if __name__ == "__main__":

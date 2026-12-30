@@ -41,6 +41,22 @@ services.agent-email = {
 };
 ```
 
+## Watches
+
+A watch sends a task's agent a message when something new shows up in a source other than email. Each watch is a row of the Soma `triggers` table: a source name, an exact filter, a task and a daily cap. Editing the row is all it takes to add, pause or retarget one.
+
+A source is a command on the Mac. It gets the row's filter as its last argument and prints a JSON list of plain keys (letters, digits, `.`, `_`, `-`), one per thing that matches right now. Declare it once:
+
+```nix
+services.agent-email.watch = {
+  enable = true;
+  sources.chat = [ "/path/to/list-chat-threads" ];
+};
+```
+
+Every five minutes `agent-email watch` runs each active row's source. The first look only remembers what is there. After that, a key it has not seen hands the row's task to `axon route` with a fixed message, at most `daily_cap` times a day (10 when empty). The message never contains anything the source read. The agent reads the source itself, following its task's notes, and finishes with `agent-email watch --seen <id>` so its own replies do not count as new.
+
+
 Get a token for each machine from whoever runs the service.
 
 ## Run the service
