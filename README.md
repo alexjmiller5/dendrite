@@ -43,7 +43,7 @@ services.agent-email = {
 
 ## Watches
 
-A watch sends a task's agent a message when something new shows up in a source other than email. Each watch is a row of the Soma `triggers` table: a source name, an exact filter, a task and a daily cap. Editing the row is all it takes to add, pause or retarget one.
+A watch sends a task's agent a message when something new shows up in a source other than email. Each watch is a row of the Soma `triggers` table: a source name, an exact filter, a task and a daily cap. Editing the row is all it takes to add, switch off or retarget one.
 
 A source is a command on the Mac. It gets the row's filter as its last argument and prints a JSON list of plain keys (letters, digits, `.`, `_`, `-`), one per thing that matches right now. Declare it once:
 
