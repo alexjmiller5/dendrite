@@ -34,9 +34,6 @@ import urllib.request
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 RESUME = re.compile(rf"cd (?P<cwd>.+?) && (?:claude --resume|(?P<codex>codex resume)) (?P<id>{UUID})")
-# The hold wording Agent Dispatch honors.
-PAUSED = re.compile(r"^\s*(?:#{1,6}\s*)?(?:\d{4}-\d{2}-\d{2}[: ]+)?"
-                    r"(?:PAUSED\b|USER-DEFERRED\b|DEFERRED\b|ON HOLD\b|Resume only when\b)", re.I | re.M)
 MATCHER = """You decide whether one incoming email could be the email somebody is waiting for.
 The input is JSON: the email's sender, subject and preview, and registrations that each describe an expected email.
 Return the id of every registration the email could plausibly satisfy, even from an unexpected sender.
@@ -242,15 +239,6 @@ def say(task, seqs):
             "is the right one, register its sender or thread. Finish with the `agent-email done` line the inbox prints.")
 
 
-def request_new_agent(row, seqs):
-    """No conversation to continue: ask Agent Dispatch for a new agent through the task."""
-    today = datetime.date.today().isoformat()
-    note = f"{today}: Email {numbers(seqs)} arrived for this task. {look(row['id'])}"
-    notes = "\n".join(filter(None, [row.get("notes"), note]))
-    due = f", due_date = {quote(today)}" if (row.get("due_date") or "") > today else ""
-    soma(f"UPDATE tasks SET dispatch = 'Requested', notes = {quote(notes)}{due} WHERE id = {quote(row['id'])}")
-
-
 def hand_over(item):
     """True once the task's email needs nothing more from this worker."""
     task = item["task"]
@@ -264,24 +252,16 @@ def hand_over(item):
         mirror(task)
         log(f"task {task} is {row['status']}; ended its registrations")
         return True
-    if PAUSED.search("\n".join(row.get(k) or "" for k in ("title", "notes"))):
-        return False
-    session = last_session(row)
-    delivered = False
-    if session:
-        agent, conversation, cwd = session
-        result = subprocess.run(["agent-wake", "deliver", agent, conversation, "--cwd", cwd,
-                                 # A key per email: a shared one drops the second alert while the first is unsent.
-                                 "--key", f"email-{task}-{'-'.join(map(str, item['seqs']))}",
-                                 "--say", say(task, item["seqs"])],
-                                capture_output=True, text=True, timeout=60)
-        if result.returncode not in (0, 4):
-            raise RuntimeError(f"agent-wake exit {result.returncode}")
-        delivered = result.returncode == 0
-    if not delivered:
-        request_new_agent(row, item['seqs'])
+    # Axon owns delivery: the task's conversation, or a new agent, and every hold.
+    result = subprocess.run(["axon", "route", task,
+                             # A key per email: a shared one drops the second alert while the first is unsent.
+                             "--key", f"email-{task}-{'-'.join(map(str, item['seqs']))}",
+                             "--say", say(task, item["seqs"])],
+                            capture_output=True, text=True, timeout=60)
+    if result.returncode:
+        raise RuntimeError(f"axon route exit {result.returncode}")
     call("POST", "/v1/handed", {"task": task, "seqs": item["seqs"]})
-    log(f"task {task}: {len(item['seqs'])} email(s) {'sent to its agent' if delivered else 'need a new agent'}")
+    log(f"task {task}: {len(item['seqs'])} email(s) handed to Axon")
     return True
 
 

@@ -3,7 +3,7 @@
 Cloudflare Worker + D1 (`src/`, `migrations/`) and a Python client and worker (`client/agent-email`, stdlib only). JavaScript for the Worker because of the host; Python for the client to match Agent Wake (runner-up: Go).
 
 - `src/gmail.js` Gmail API, sender checks. `src/sync.js` which new mail matches. `src/store.js` all SQL. `src/auth.js` Google push tokens and client tokens. `src/index.js` routes.
-- The client owns tasks and delivery: reads Soma, calls `agent-wake deliver`, and sets `dispatch = Requested` when no conversation can be resumed. The service never sees task content.
+- The client reads tasks from Soma and hands each alert to `axon route`, which owns delivery, new agents and holds. The service never sees task content.
 
 ## Rules
 

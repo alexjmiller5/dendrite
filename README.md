@@ -18,8 +18,7 @@ flowchart LR
   Gmail -->|push| Google[Google Pub/Sub] -->|push| Service[Cloudflare Worker]
   Agent -->|registers on its task| Service
   Service -->|matches and description checks| Worker[Worker on the Mac]
-  Worker -->|existing conversation| Wake[Agent Wake]
-  Worker -->|none to resume| Dispatch[Agent Dispatch]
+  Worker -->|axon route| Axon -->|existing conversation, or a new agent| Agent
 ```
 
 - Gmail pushes a notice for each new email, so nothing polls the inbox. An hourly job renews the Gmail watch and picks up anything a notice missed.
@@ -27,7 +26,7 @@ flowchart LR
 - Mail that fails Gmail's sender checks never matches.
 - Several emails for one task reach the same conversation as one message while it is busy.
 
-It needs [Soma](https://github.com/alexjmiller5/soma) for tasks and [Agent Wake](https://github.com/alexjmiller5/agent-wake) for delivery. [Agent Dispatch](https://github.com/alexjmiller5/agent-dispatch) starts a new agent when there is no conversation to resume.
+It needs [Soma](https://github.com/alexjmiller5/soma) for tasks and [Axon](https://github.com/alexjmiller5/axon) for delivery: Axon sends each alert to the task's conversation, or starts a new agent when there is none to resume.
 
 ## Install
 

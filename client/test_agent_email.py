@@ -1,4 +1,4 @@
-"""Client tests: a real local HTTP service, fake soma/agent-wake/claude commands."""
+"""Client tests: a real local HTTP service, fake soma/axon/claude commands."""
 
 import http.server
 import importlib.machinery
@@ -53,7 +53,7 @@ class ClientTests(unittest.TestCase):
             "AGENT_EMAIL_URL": f"http://127.0.0.1:{server.server_port}", "REX_BLOCK": "mine"}, clear=True))
         self.replies[("GET", "/v1/registrations")] = (200, [REG])
         self.soma(ROW)
-        self.tool("agent-wake", "exit 0")
+        self.tool("axon", "exit 0")
 
     def tool(self, name, body):
         path = self.tmp / name
@@ -105,58 +105,43 @@ class ClientTests(unittest.TestCase):
             self.run_cli("register", TASK, "--about", "a reply")
         self.assertEqual(self.requests, [])
 
-    def test_email_goes_to_the_newest_session(self):
+    def test_email_is_routed_to_the_tasks_agent_through_axon(self):
         self.assertTrue(self.step(tasks=[{"task": TASK, "seqs": [1, 2]}]))
-        args = self.log("agent-wake").splitlines()
-        self.assertEqual(args[:7], ["deliver", "claude", S2, "--cwd", "/tmp", "--key", f"email-{TASK}-1-2"])
+        args = self.log("axon").splitlines()
+        self.assertEqual(args[:5], ["route", TASK, "--key", f"email-{TASK}-1-2", "--say"])
         self.assertIn("email #1, #2 arrived", args[-1])
         self.assertIn(f"`agent-email list {TASK}`", args[-1])
         self.assertEqual(self.posted("/v1/handed"), [{"task": TASK, "seqs": [1, 2]}])
-        self.assertNotIn("dispatch", self.log("soma"))
+        self.assertNotIn("UPDATE", self.log("soma"))
 
-    def test_an_unresumable_session_requests_a_new_agent_now(self):
-        self.tool("agent-wake", "exit 4")
-        self.soma(ROW | {"due_date": "2999-01-01", "notes": "it's kept"})
-        self.step(tasks=[{"task": TASK, "seqs": [1]}])
-        sql = self.log("soma")
-        self.assertIn("dispatch = 'Requested', notes = 'it''s kept\n", sql)
-        self.assertIn(", due_date = '20", sql)
-        self.assertIn("Email #1 arrived", sql)
-        self.assertIn(f"`agent-email list {TASK}`", sql)
+    def test_a_paused_task_is_still_routed_because_axon_owns_holds(self):
+        self.soma(ROW | {"notes": "Context\nPAUSED until January"})
+        self.assertTrue(self.step(tasks=[{"task": TASK, "seqs": [1]}]))
         self.assertEqual(len(self.posted("/v1/handed")), 1)
 
-    def test_no_session_requests_a_new_agent_and_keeps_a_past_due_date(self):
-        self.soma(ROW | {"agent_sessions": None, "due_date": "2020-01-01"})
-        self.step(tasks=[{"task": TASK, "seqs": [1]}])
-        self.assertIn("dispatch = 'Requested'", self.log("soma"))
-        self.assertNotIn("due_date =", self.log("soma"))
-        self.assertEqual(self.log("agent-wake"), "")
-
-    def test_a_failed_delivery_is_kept_and_retried_later(self):
-        self.tool("agent-wake", "exit 1")
+    def test_a_failed_route_is_kept_and_retried_later(self):
+        self.tool("axon", "exit 1")
         held = {}
         item = {"task": TASK, "seqs": [1]}
         self.assertFalse(self.step(tasks=[item], held=held))
         self.assertEqual(self.posted("/v1/handed"), [])
-        self.tool("agent-wake", "exit 0")
+        self.tool("axon", "exit 0")
         self.assertFalse(self.step(tasks=[item], held=held, now=1010))
         self.assertEqual(self.posted("/v1/handed"), [])
         self.assertTrue(self.step(tasks=[item], held=held, now=2000))
         self.assertEqual(len(self.posted("/v1/handed")), 1)
 
-    def test_paused_and_unknown_tasks_wait_untouched(self):
-        for row in (ROW | {"notes": "Context\nPAUSED until January"}, None):
-            with self.subTest(row=row):
-                self.soma(row)
-                self.assertFalse(self.step(tasks=[{"task": TASK, "seqs": [1]}]))
-                self.assertEqual([r for r in self.requests if r[0] == "POST"], [])
-                self.assertEqual(self.log("agent-wake"), "")
+    def test_an_unknown_task_waits_untouched(self):
+        self.soma(None)
+        self.assertFalse(self.step(tasks=[{"task": TASK, "seqs": [1]}]))
+        self.assertEqual([r for r in self.requests if r[0] == "POST"], [])
+        self.assertEqual(self.log("axon"), "")
 
     def test_a_closed_task_ends_its_registrations(self):
         self.soma(ROW | {"status": "Completed"})
         self.step(tasks=[{"task": TASK, "seqs": [1]}])
         self.assertEqual(self.posted(f"/v1/tasks/{TASK}/end"), [{"reason": "Completed"}])
-        self.assertEqual(self.log("agent-wake"), "")
+        self.assertEqual(self.log("axon"), "")
 
     CHECK = {"id": "m1", "sender": "s", "subject": "$(touch x)", "snippet": "p",
              "registrations": [{"id": "r1", "about": "a reply"}]}
