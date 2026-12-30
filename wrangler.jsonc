@@ -1,6 +1,6 @@
 {
 	"$schema": "./node_modules/wrangler/config-schema.json",
-	"name": "agent-email",
+	"name": "dendrite",
 	"compatibility_date": "2026-12-01",
 	"main": "src/index.js",
 	"workers_dev": true,
@@ -9,11 +9,11 @@
 	// Renews the Gmail watch and catches up on anything a notification missed.
 	"triggers": { "crons": ["17 * * * *"] },
 	"d1_databases": [
-		{ "binding": "DB", "database_name": "agent-email", "database_id": "f9f19ec0-b9a1-4e2d-a48c-d10ed119007f" }
+		{ "binding": "DB", "database_name": "dendrite", "database_id": "8ed73b4c-5e8e-4b7b-a311-01e6de74e3c5" }
 	],
 	"vars": {
 		"PUBSUB_TOPIC": "projects/agent-email-aj5/topics/gmail",
 		"PUSH_IDENTITY": "agent-email-push@agent-email-aj5.iam.gserviceaccount.com",
-		"PUSH_AUDIENCE": "https://agent-email.nqipomyrjb.workers.dev/gmail/push"
+		"PUSH_AUDIENCE": "https://dendrite.nqipomyrjb.workers.dev/gmail/push"
 	}
 }

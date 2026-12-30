@@ -18,7 +18,7 @@ import time
 
 
 def run(sql):
-    subprocess.run(["wrangler", "d1", "execute", "agent-email", "--remote", "--command", sql],
+    subprocess.run(["wrangler", "d1", "execute", "dendrite", "--remote", "--command", sql],
                    check=True, stdout=subprocess.DEVNULL)
 
 

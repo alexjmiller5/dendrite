@@ -13,7 +13,7 @@ import sys
 
 import httpx
 
-NAME = "agent-email"
+NAME = "dendrite"
 OP_CF_TOKEN = "op://4eeyrkqibibn7k4j6rz2fbzvxm/mxxpo6neiz3grdyrjj7rv7nume/credential"
 # Made in a browser (README): the operator supplies them in this script's environment.
 SUPPLIED = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN", "HEALTHCHECK_URL"]

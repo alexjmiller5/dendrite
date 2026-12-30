@@ -2,7 +2,7 @@ default:
     @just --list
 
 dev:
-    bunx wrangler d1 migrations apply agent-email --local
+    bunx wrangler d1 migrations apply dendrite --local
     op run --env-file=.env.tpl -- bunx wrangler dev
 
 test:
@@ -33,4 +33,4 @@ deploy: test
 
 # Apply schema changes with operator access, before pushing code that needs them.
 migrate:
-    wrangler d1 migrations apply agent-email --remote
+    wrangler d1 migrations apply dendrite --remote
