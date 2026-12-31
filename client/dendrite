@@ -299,10 +299,15 @@ def hand_hook(event):
         outcome = "no message for its source here, or no usable label; dropped"
     else:
         agent, session, cwd = to
+        axon = json.loads(os.environ.get("DENDRITE_AXON_COMMAND") or '["axon"]')
+        say, message = template.replace("{key}", key), f"hook-{source}-{key}"
         code = subprocess.run(
-            [*json.loads(os.environ.get("DENDRITE_AXON_COMMAND") or '["axon"]'), "deliver", agent, session,
-             "--say", template.replace("{key}", key), "--cwd", cwd, "--id", f"hook-{source}-{key}"],
+            [*axon, "deliver", agent, session, "--say", say, "--cwd", cwd, "--id", message],
             capture_output=True, text=True, timeout=60).returncode
+        if code == 4:  # the conversation is gone: its open task gets the message
+            code = subprocess.run(
+                [*axon, "route", "--conversation", agent, session, "--key", message, "--say", say],
+                capture_output=True, text=True, timeout=60).returncode and 4
         if code == 75:
             return 15
         if code not in (0, 1, 4):

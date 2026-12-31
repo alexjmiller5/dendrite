@@ -74,7 +74,7 @@ The message comes only from the Mac's own settings, with `{key}` replaced by the
 services.dendrite.hooks.reviews = "Review {key} is ready. Open it and follow its instructions.";
 ```
 
-The worker runs `axon deliver` for each event. A busy conversation is tried again every 15 seconds. An event whose source has no message here, whose `to` does not parse, or whose conversation cannot be resumed is dropped with one log line. Events are deleted after 30 days.
+The worker runs `axon deliver` for each event. A busy conversation is tried again every 15 seconds. An event whose source has no message here, or whose `to` does not parse is dropped with one log line. When the conversation cannot be resumed, `axon route --conversation` gives the message to its open task, or drops it when none is open. Events are deleted after 30 days.
 
 Mint a token for each source with `scripts/hook-token.py SOURCE`.
 

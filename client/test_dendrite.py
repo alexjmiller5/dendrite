@@ -345,6 +345,15 @@ class HookTests(Fixture):
             self.assertEqual(len(self.err.getvalue().splitlines()), 1)
             self.assertIn(f"exit {code}", self.err.getvalue())
 
+    def test_an_event_whose_conversation_is_gone_goes_to_its_task(self):
+        self.tool("axon", 'case "$1" in deliver) exit 4 ;; esac')
+        self.assertTrue(self.step(hooks=[HOOK]))
+        self.assertEqual(self.log("axon").splitlines()[-8:], [
+            "route", "--conversation", "claude", S1, "--key", "hook-cortex-item-1",
+            "--say", "Review item-1 is ready ({to} {source})."])
+        self.assertEqual(self.handed(), [{"ids": [7]}])
+        self.assertIn("handed to Axon", self.err.getvalue())
+
     def test_any_other_exit_code_keeps_the_event(self):
         self.tool("axon", "exit 2")
         held = {}
