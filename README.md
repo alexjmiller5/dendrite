@@ -43,9 +43,9 @@ services.dendrite = {
 
 ## Watches
 
-A watch sends a task's agent a message when something new shows up in a source other than email. Each watch is a row of the Soma `triggers` table: a source name, an exact filter, a task and a daily cap. Editing the row is all it takes to add, switch off or retarget one.
+A watch sends a task's agent a message when something new shows up in a source other than email. Each watch is a row of the Soma `triggers` table: a source name, an exact filter, a daily cap, an optional description, and either a task (`task_id`) or a task template (`template_id`). Editing the row is all it takes to add, switch off or retarget one. Rows whose source is not declared on this Mac belong to other services and are not read.
 
-A source is a command on the Mac. It gets the row's filter as its last argument and prints a JSON list of plain keys (letters, digits, `.`, `_`, `-`), one per thing that matches right now. Declare it once:
+A source is a command on the Mac. It gets the row's filter as its last argument and prints a JSON list with one element per thing that matches right now: a plain key (letters, digits, `.`, `_`, `-`), or `{"key": "<key>", "text": "<text>"}` when the row has a description to check the text against. A source name is letters, digits, `_` and `-`, at most 40. Declare it once:
 
 ```nix
 services.dendrite.watch = {
@@ -54,7 +54,9 @@ services.dendrite.watch = {
 };
 ```
 
-Every five minutes `dendrite watch` runs each active row's source. The first look only remembers what is there. After that, a key it has not seen hands the row's task to `axon route` with a fixed message, at most `daily_cap` times a day (10 when empty). The message never contains anything the source read. The agent reads the source itself, following its task's notes, and finishes with `dendrite watch --seen <id>` so its own replies do not count as new.
+Every five minutes `dendrite watch` runs each active row's source. The first look only remembers what is there. After that, a key it has not seen hands the row's task to `axon route` with a fixed message, at most `daily_cap` times a day (10 when empty). A row with a template gets `axon route --template`, which starts a new task from it. A row with both a task and a template, or neither, sends nothing. The message never contains anything the source read. The agent reads the source itself, following its task's notes, and finishes with `dendrite watch --seen <id>` so its own replies do not count as new.
+
+When the row has a description, a small Claude model with no tools reads each new item's text (its first 4000 characters) next to the description. Only items that could be what the description asks for are sent. The others are remembered as seen and do not count toward the cap. The text goes to that check and nowhere else. A new item without text is refused, and a check that fails is tried again on the next run.
 
 ## Hooks
 

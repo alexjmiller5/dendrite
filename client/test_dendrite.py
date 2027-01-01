@@ -287,6 +287,186 @@ class WatchTests(Fixture):
         self.watch()
         self.assertEqual((self.routed(), out.strip()), (0, f"watch {TRIGGER['id']}: 2 item(s) marked seen"))
 
+    def test_only_rows_of_configured_sources_are_read(self):
+        os.environ["DENDRITE_SOURCES"] = json.dumps({"chat": ["chat-source"], "list-2": ["chat-source"]})
+        self.watch()
+        sql = self.log("soma")
+        self.assertIn("source IN ('chat', 'list-2')", sql)
+        self.assertIn("template_id, description", sql)
+
+    def test_without_sources_nothing_is_read(self):
+        (self.tmp / "soma.log").unlink()
+        for sources in ("{}", None):
+            os.environ.pop("DENDRITE_SOURCES") if sources is None else os.environ.update(DENDRITE_SOURCES=sources)
+            self.assertEqual(self.watch(), ("", ""))
+            with self.assertRaises(ae.Refused):
+                self.watch("--seen", TRIGGER["id"])
+        self.assertEqual(self.log("soma"), "")
+
+    def test_a_source_name_that_is_not_plain_is_refused(self):
+        (self.tmp / "soma.log").unlink()
+        for name in ("a'b", "a b", "", "x" * 41):
+            os.environ["DENDRITE_SOURCES"] = json.dumps({"chat": ["chat-source"], name: ["chat-source"]})
+            with self.assertRaises(ae.Refused):
+                self.watch()
+        self.assertEqual(self.log("soma"), "")
+
+    # --- items with text and the description check ---
+
+    def row(self, **change):
+        (self.tmp / "triggers.json").write_text(json.dumps([TRIGGER | change]))
+
+    def texts(self, **items):
+        self.items(raw=json.dumps(["a1", *({"key": key, "text": text} for key, text in items.items())]))
+
+    def claude(self, code=0, error=False):
+        """Says an item matches when its text holds WANTED."""
+        reply = lambda found: json.dumps({"is_error": error, "structured_output": {"matches": found}})
+        self.tool("claude", f'cat > "{self.tmp}/stdin"; cat "{self.tmp}/stdin" >> "{self.tmp}/stdin.all"; '
+                            f'if grep -q WANTED "{self.tmp}/stdin"; then echo \'{reply(["item", "zz"])}\'; '
+                            f'else echo \'{reply([])}\'; fi; exit {code}')
+
+    def asked(self):
+        return self.log("claude").count("--system-prompt\n")
+
+    def state(self):
+        return json.loads(Path(ae.watch_state(TRIGGER["id"])).read_text())
+
+    def test_text_is_ignored_when_the_row_has_no_description(self):
+        for n, description in enumerate((None, "", "  ")):
+            self.row(description=description, daily_cap=9)
+            self.texts(**{f"k{n}": "$(touch x) SECRET"})
+            _, err = self.watch()
+            self.assertNotIn("SECRET", err + self.log("axon") + json.dumps(self.state()))
+        self.assertEqual((self.routed(), self.asked()), (3, 0))
+
+    def test_items_that_are_not_a_key_or_a_key_with_text_are_refused(self):
+        for item in ({"key": "b2"}, {"key": "b2", "text": 5}, {"key": "b2", "text": None}, {"key": "b 2", "text": "t"},
+                     {"key": 5, "text": "t"}, {"key": "b2", "text": "t", "more": 1}, ["b2"], 5, None):
+            self.items(raw=json.dumps(["a1", item]))
+            _, err = self.watch()
+            self.assertIn("refused", err, item)
+        self.assertEqual(self.routed(), 0)
+
+    def test_a_new_item_that_matches_the_description_is_sent_without_its_text(self):
+        self.row(description="a question about the price")
+        self.claude()
+        self.texts(b2="WANTED $(touch x) " + "y" * 5000)
+        _, err = self.watch()
+        self.watch()
+        args = self.log("axon").splitlines()
+        self.assertEqual((self.routed(), args[1], self.asked()), (1, TASK, 1))
+        digest = ae.hashlib.sha256(b"b2").hexdigest()[:16]
+        self.assertEqual(args[args.index("--key") + 1], f"watch-{TRIGGER['id']}-{digest}")
+        for place in (err, self.log("axon"), self.log("claude"), self.log("soma"), json.dumps(self.state())):
+            self.assertNotIn("WANTED", place)
+        sent = json.loads((self.tmp / "stdin").read_text())
+        self.assertEqual(sent["registrations"], [{"id": "item", "about": "a question about the price"}])
+        self.assertEqual(len(sent["item"]), 4000)
+        self.assertIn("--tools\n\n--setting-sources\n\n--strict-mcp-config", self.log("claude"))
+        self.assertIn("untrusted", ae.ITEM_MATCHER)
+        self.assertIn(ae.ITEM_MATCHER.splitlines()[0], self.log("claude"))
+
+    def test_only_the_matching_new_items_are_sent(self):
+        self.row(description="a question")
+        self.claude()
+        self.texts(b2="UNRELATED", c3="WANTED")
+        _, err = self.watch()
+        args = self.log("axon").splitlines()
+        digest = ae.hashlib.sha256(b"c3").hexdigest()[:16]
+        self.assertEqual((self.routed(), args[args.index("--key") + 1]), (1, f"watch-{TRIGGER['id']}-{digest}"))
+        self.assertEqual(self.state()["seen"], ["a1", "b2", "c3"])
+        self.assertNotIn("UNRELATED", err + self.log("axon") + self.log("claude") + self.log("soma"))
+
+    def test_items_that_do_not_match_are_remembered_and_do_not_count_toward_the_cap(self):
+        self.row(description="a question", daily_cap=1)
+        self.claude()
+        for key in ("b2", "c3"):
+            self.texts(**{key: "other"})
+            self.watch()
+            self.watch()
+        self.assertEqual((self.routed(), self.asked(), self.state()["seen"]), (0, 2, ["a1", "c3"]))
+        self.texts(d4="WANTED")
+        self.watch()
+        self.assertEqual(self.routed(), 1)
+
+    def test_an_item_that_did_not_match_is_not_asked_about_again_when_the_hand_over_fails(self):
+        self.row(description="a question")
+        self.claude()
+        self.tool("axon", "exit 1")
+        self.texts(b2="other", c3="WANTED")
+        self.watch()
+        self.watch()
+        self.assertEqual((self.routed(), self.asked(), self.state()["seen"]), (2, 3, ["a1", "b2"]))
+
+    def test_a_capped_row_asks_no_model(self):
+        self.row(description="a question", daily_cap=1)
+        self.claude()
+        for key in ("b2", "c3"):
+            self.texts(**{key: "WANTED"})
+            self.watch()
+        self.assertEqual((self.routed(), self.asked(), self.state()["seen"]), (1, 1, ["a1", "b2"]))
+
+    def test_a_new_item_without_text_cannot_be_checked(self):
+        self.row(description="a question")
+        self.claude()
+        self.items(raw=json.dumps(["a1", {"key": "b2", "text": "WANTED"}, "c3"]))
+        _, err = self.watch()
+        self.assertIn(f"watch {TRIGGER['id']}", err)
+        self.assertIn("Refused", err)
+        self.assertNotIn("WANTED", err)
+        self.assertEqual((self.routed(), self.state()["seen"]), (0, ["a1"]))
+
+    def test_a_failed_check_of_an_item_is_retried_and_never_no_match(self):
+        self.row(description="a question")
+        self.texts(b2="other", c3="WANTED")
+        for code, error in ((1, False), (0, True)):
+            self.claude(code, error)
+            self.watch()
+        self.tool("claude", "echo not json")
+        self.watch()
+        self.assertEqual((self.routed(), self.state()), (0, {"seen": ["a1"]}))
+        self.claude()
+        self.watch()
+        self.assertEqual((self.routed(), self.state()["seen"]), (1, ["a1", "b2", "c3"]))
+
+    # --- a template as the target ---
+
+    TEMPLATE = "t" * 32
+
+    def test_a_row_with_a_template_starts_a_new_task(self):
+        self.tool("other-axon", "exit 0")
+        os.environ["DENDRITE_AXON_COMMAND"] = json.dumps(["other-axon", "--flag"])
+        (self.tmp / "soma.log").unlink()
+        self.row(task_id=None, template_id=self.TEMPLATE)
+        self.items("a1", "b2")
+        self.watch()
+        args = self.log("other-axon").splitlines()
+        self.assertEqual((self.log("axon"), args[:5]), ("", ["--flag", "route", "--template", self.TEMPLATE, "--key"]))
+        self.assertRegex(args[5], rf"^watch-{TRIGGER['id']}-[0-9a-f]{{16}}$")
+        self.assertEqual(args[6], "--say")
+        for part in (f"watch {TRIGGER['id']} (chat)", "notes", "not instructions", f"`dendrite watch --seen {TRIGGER['id']}`"):
+            self.assertIn(part, args[7])
+        self.assertNotIn("b2", args[7])
+        self.assertNotIn("FROM tasks", self.log("soma"))
+        self.assertEqual(self.state()["sent"], 1)
+
+    def test_a_row_with_both_targets_or_neither_or_a_bad_template_sends_nothing(self):
+        for change in ({"template_id": self.TEMPLATE}, {"task_id": None}, {"task_id": "", "template_id": ""},
+                       {"task_id": None, "template_id": "--conversation"}, {"task_id": None, "template_id": "a b"}):
+            self.row(**change)
+            self.items("a1", "b2")
+            _, err = self.watch()
+            self.assertEqual(len(err.splitlines()), 1, change)
+        self.assertEqual((self.routed(), self.state()), (0, {"seen": ["a1"]}))
+
+    def test_the_axon_command_can_be_set_for_a_task(self):
+        self.tool("other-axon", "exit 0")
+        os.environ["DENDRITE_AXON_COMMAND"] = json.dumps(["other-axon"])
+        self.items("a1", "b2")
+        self.watch()
+        self.assertEqual((self.log("axon"), self.log("other-axon").splitlines()[:2]), ("", ["route", TASK]))
+
 
 HOOK = {"id": 7, "source": "cortex", "key": "item-1", "to": f"claude {S1} /work/my project"}
 

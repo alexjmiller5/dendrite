@@ -62,7 +62,7 @@ in {
       sources = lib.mkOption {
         type = lib.types.attrsOf (lib.types.listOf lib.types.str);
         default = { };
-        description = "Source name to the command that lists what matches now. It gets the trigger's filter as its last argument and prints a JSON list of plain keys.";
+        description = "Source name to the command that lists what matches now. It gets the trigger's filter as its last argument and prints a JSON list of plain keys, or of {key, text} objects for triggers with a description.";
       };
       interval = lib.mkOption {
         type = lib.types.ints.positive;
