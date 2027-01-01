@@ -80,7 +80,7 @@ in {
       path = lib.mkOption {
         type = lib.types.str;
         default = "${config.home.profileDirectory}/bin:/usr/bin:/bin:/usr/sbin:/sbin";
-        description = "PATH holding agent-wake, soma and Claude.";
+        description = "PATH holding axon, soma and Claude.";
       };
       launchdLabel = lib.mkOption {
         type = lib.types.str;

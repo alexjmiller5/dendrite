@@ -1,6 +1,6 @@
 # Dendrite
 
-Cloudflare Worker + D1 (`src/`, `migrations/`) and a Python client and worker (`client/dendrite`, stdlib only). JavaScript for the Worker because of the host; Python for the client to match Agent Wake (runner-up: Go).
+Cloudflare Worker + D1 (`src/`, `migrations/`) and a Python client and worker (`client/dendrite`, stdlib only). JavaScript for the Worker because of the host; Python for the client to match Vagus (runner-up: Go).
 
 - `src/gmail.js` Gmail API, sender checks. `src/sync.js` which new mail matches. `src/store.js` all SQL. `src/auth.js` Google push tokens and client tokens. `src/index.js` routes.
 - The client reads tasks from Soma and hands each alert to `axon route`, which owns delivery, new agents and holds. The service never sees task content.
@@ -27,7 +27,7 @@ Worker, D1 database and Pub/Sub live under this project only: Worker and D1 `den
 
 Healthchecks.io check `dendrite` (`8138855e-5412-4c98-963a-ee331375743e`): pinged after each successful hourly Gmail check at minute 17 UTC, two hours of grace, alerts by email.
 
-Runtime dependencies through their own interfaces: Soma CLI, Agent Wake CLI, Claude CLI.
+Runtime dependencies through their own interfaces: Soma CLI, Axon CLI, Claude CLI.
 
 ## Work here
 
