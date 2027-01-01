@@ -114,6 +114,7 @@ class ClientTests(Fixture):
         self.assertEqual(args[:5], ["route", TASK, "--key", f"email-{TASK}-1-2", "--say"])
         self.assertIn("email #1, #2 arrived", args[-1])
         self.assertIn(f"`dendrite list {TASK}`", args[-1])
+        self.assertIn("mark it read and archive it", args[-1])
         self.assertEqual(self.posted("/v1/handed"), [{"task": TASK, "seqs": [1, 2]}])
         self.assertNotIn("UPDATE", self.log("soma"))
 
